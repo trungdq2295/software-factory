@@ -1,4 +1,4 @@
 # Feature from ticket
 
 - **Trigger**: Issue labelled `factory`
-- **Agent judgment**: Spec from ticket, implement
+- **Agent judgment**: Implement until every acceptance criterion in the ticket passes

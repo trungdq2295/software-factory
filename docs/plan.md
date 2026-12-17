@@ -31,16 +31,29 @@ GitHub is the harness for the first version. No engine, database or state machin
 ```
 Issue labelled "factory"
   └─► GitHub Actions workflow
-        1. checkout
-        2. Claude Code headless with the issue text   (only agent step)
-        3. go test ./... and go vet ./...             (gate)
-        4. pass: open PR    fail: comment on the issue
+        1. issue has acceptance criteria?             (gate, no: comment and stop)
+        2. checkout
+        3. Claude Code headless with the issue text   (only agent step)
+        4. acceptance criteria pass                   (gate)
+        5. existing go test ./... and go vet ./...    (gate, nothing old broke)
+        6. pass: open PR    fail: comment on the issue
   └─► human reviews and merges
 ```
 
 State lives in issue labels, comments and PRs. The run record is the Actions log.
 
 Evidence bundles, output schemas, harness-level retries, stored run records and extra nodes come later. Add one only when a real failure shows it is needed, and write down which failure.
+
+## Acceptance criteria rule
+
+Every ticket must have an **Acceptance criteria** section before the factory touches it.
+
+1. **A human writes the criteria.** The agent must not add, edit or weaken them.
+2. **No criteria, no run.** The workflow checks this before calling the agent.
+3. **Each criterion must be checkable by code**: an action and its expected result. "Works well" is not a criterion.
+4. **Code decides pass or fail, not the agent.** All criteria must pass before a PR is opened.
+
+No TDD for the agent. A test the agent writes for its own code only proves that the code matches the agent's understanding. The agent may still add tests, but they never count as proof that the ticket is done.
 
 ## Target flow
 
@@ -69,13 +82,14 @@ Human gates: spec approval, PR merge.
 1. Which real project to use as the target (Miniflux or something else), and fork it into this repo or keep it separate.
 2. Deploy target: local Docker/k3d for early phases, free cloud host (Render, Fly.io) once deploy and monitor are under test. Current lean: local first, cloud from Phase 3.
 3. Monitoring stack: simple health check first, Grafana Cloud free tier later.
+4. Format of acceptance criteria, so that code can run them. Current lean: HTTP request plus expected status and body, written in the issue.
 
 ## Phases
 
 Each phase ends with something working and measurable. Review before starting the next.
 
 0. **Target codebase**: bring in the chosen project, get its tests and build green, write `docs/architecture.md` and `docs/runbook.md`.
-1. **Single loop**: issue labelled `factory` triggers Actions. Agent reads the issue and `docs/`, writes a failing test and implements. The workflow then runs tests and vet, and opens a PR on pass or comments on the issue on fail. Human merges.
+1. **Single loop**: issue labelled `factory` triggers Actions. Workflow rejects issues without acceptance criteria. Agent reads the issue and `docs/` and implements. The workflow then checks the criteria, runs the existing tests and vet, and opens a PR on pass or comments on the issue on fail. Human merges.
 2. **Gates and graph nodes**: spec node with approval label, CI gate (tests, vet, lint, diff-size limit), separate reviewer agent. Added only where Phase 1 failures cluster.
 3. **Deploy**: merge to main builds an image and deploys it.
 4. **Monitor and close the loop**: health and error-rate alerts. An alert opens a new issue with logs and a runbook link, which feeds back into Phase 1.
