@@ -109,7 +109,7 @@ Human gates: spec approval, PR merge.
 Each phase ends with something working and measurable. Review before starting the next.
 
 0. **Starting skeleton** (done, [mini-bank#1](https://github.com/trungdq2295/mini-bank/pull/1)): hand-written mini bank with one backend endpoint, one frontend page, a health check, Postgres, a CI check and short `docs/architecture.md` and `docs/runbook.md`. Just enough for the factory to have something to grow.
-1. **Single loop**: issue labelled `factory` triggers Actions. Workflow rejects issues without acceptance criteria. Agent reads the issue and `docs/` and implements. The workflow then checks the criteria, runs the existing tests and vet, and opens a PR on pass or comments on the issue on fail. Human merges.
+1. **Single loop** (in progress, see [usage.md](usage.md)): issue labelled `factory` triggers Actions. Workflow rejects issues without acceptance criteria. Agent reads the issue and `docs/` and implements. The workflow then checks the criteria, runs the existing tests and vet, and opens a PR on pass or comments on the issue on fail. Human merges.
 2. **Gates and graph nodes**: spec node with approval label, CI gate (tests, vet, lint, diff-size limit), separate reviewer agent. Added only where Phase 1 failures cluster.
 3. **Deploy**: merge to main builds an image and deploys it.
 4. **Monitor and close the loop**: health and error-rate alerts. An alert opens a new issue with logs and a runbook link, which feeds back into Phase 1.

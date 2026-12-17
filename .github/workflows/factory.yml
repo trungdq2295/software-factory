@@ -1,0 +1,294 @@
+name: factory
+
+# Issue in, pull request out. Called from the target repo on "issues: labeled".
+# Jobs are split so agent-written code never runs next to a write token:
+#   gate     criteria are present and valid           (no agent)
+#   agent    Claude Code edits a fresh checkout       (read-only token, output is a patch)
+#   verify   start the app with the patch, run criteria (read-only token)
+#   publish  push branch, run the repo's CI, open PR  (write token, never runs agent code)
+
+on:
+  workflow_call:
+    inputs:
+      factory_ref:
+        description: Commit of software-factory to build the criteria tool from. Use the same SHA the caller pins this workflow to.
+        type: string
+        required: true
+      start:
+        description: Shell command that builds and starts the app in the background.
+        type: string
+        required: true
+      base_url:
+        description: URL the acceptance criteria paths are relative to.
+        type: string
+        required: true
+      ci_workflow:
+        description: CI workflow file of the target repo, run on the factory branch before the PR is opened.
+        type: string
+        required: true
+      model:
+        type: string
+        default: claude-sonnet-5-5
+      max_budget_usd:
+        description: Spend limit for one agent run.
+        type: string
+        default: "2"
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: factory-${{ github.repository }}-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+env:
+  GH_REPO: ${{ github.repository }}
+  ISSUE: ${{ github.event.issue.number }}
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - name: Only the repo owner can start the factory
+        env:
+          AUTHOR: ${{ github.event.issue.user.login }}
+          SENDER: ${{ github.event.sender.login }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ "$AUTHOR" != "$OWNER" ] || [ "$SENDER" != "$OWNER" ]; then
+            echo "issue author ($AUTHOR) and labeller ($SENDER) must be $OWNER" >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: trungdq2295/software-factory
+          ref: ${{ inputs.factory_ref }}
+          path: factory
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: factory/go.mod
+          cache: false
+      - run: go build -C factory -o "$RUNNER_TEMP/criteria" ./cmd/criteria
+
+      - name: Check acceptance criteria
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          printf '%s' "$BODY" > "$RUNNER_TEMP/issue.md"
+          if ! out=$("$RUNNER_TEMP/criteria" check "$RUNNER_TEMP/issue.md" 2>&1); then
+            printf 'Factory did not start: %s\n\nAdd or fix the **Acceptance criteria** section, then label the issue again.\n' "$out" > "$RUNNER_TEMP/comment.md"
+            gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/comment.md"
+            echo "$out" >&2
+            exit 1
+          fi
+          echo "$out"
+
+  agent:
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+
+      - name: Implement the issue
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TITLE: ${{ github.event.issue.title }}
+          BODY: ${{ github.event.issue.body }}
+          START: ${{ inputs.start }}
+          BASE_URL: ${{ inputs.base_url }}
+          MODEL: ${{ inputs.model }}
+          BUDGET: ${{ inputs.max_budget_usd }}
+        run: |
+          cat > "$RUNNER_TEMP/prompt.md" <<EOF
+          Implement GitHub issue #$ISSUE in this repository.
+
+          Title: $TITLE
+
+          $BODY
+
+          Rules:
+          - Read README.md and docs/ first. Follow the existing structure and style.
+          - Every line under "Acceptance criteria" must pass. After you finish, the harness starts the app with \`$START\` and sends each request to $BASE_URL on a fresh database. You cannot change the criteria.
+          - Keep the existing tests passing. Update docs/ when behaviour changes.
+          - Do not edit anything under .github/.
+          - Do not commit or push. Leave your changes in the working tree.
+          EOF
+          npx -y @anthropic-ai/claude-code@2.1.351 \
+            -p "$(cat "$RUNNER_TEMP/prompt.md")" \
+            --model "$MODEL" \
+            --max-budget-usd "$BUDGET" \
+            --permission-mode bypassPermissions \
+            --output-format json > "$RUNNER_TEMP/agent.json"
+          jq '{is_error, num_turns, total_cost_usd, duration_ms, result}' "$RUNNER_TEMP/agent.json"
+          test "$(jq -r .is_error "$RUNNER_TEMP/agent.json")" = false
+
+      - name: Save the change as a patch
+        run: |
+          git add -A
+          git diff --cached --binary > "$RUNNER_TEMP/change.patch"
+          git diff --cached --stat
+          test -s "$RUNNER_TEMP/change.patch" || { echo "agent made no changes" >&2; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: agent
+          path: |
+            ${{ runner.temp }}/prompt.md
+            ${{ runner.temp }}/agent.json
+            ${{ runner.temp }}/change.patch
+          if-no-files-found: ignore
+          retention-days: 30
+
+  verify:
+    needs: agent
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: trungdq2295/software-factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .factory/go.mod
+          cache: false
+      - run: |
+          go build -C .factory -o "$RUNNER_TEMP/criteria" ./cmd/criteria
+          rm -rf .factory
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent
+          path: ${{ runner.temp }}/agent
+
+      - name: Apply the patch
+        run: |
+          if git apply --numstat "$RUNNER_TEMP/agent/change.patch" | cut -f3 | grep -q '^\.github/'; then
+            echo "patch changes .github/, which the agent must not touch" >&2
+            exit 1
+          fi
+          git apply --index "$RUNNER_TEMP/agent/change.patch"
+          git diff --cached --stat
+
+      - name: Start the app
+        env:
+          START: ${{ inputs.start }}
+        run: bash -c "$START"
+
+      - name: Run acceptance criteria
+        env:
+          BODY: ${{ github.event.issue.body }}
+          BASE_URL: ${{ inputs.base_url }}
+        run: |
+          printf '%s' "$BODY" > "$RUNNER_TEMP/issue.md"
+          set +e
+          "$RUNNER_TEMP/criteria" run "$RUNNER_TEMP/issue.md" "$BASE_URL" > "$RUNNER_TEMP/criteria.md" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/criteria.md" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $status
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: criteria
+          path: ${{ runner.temp }}/criteria.md
+          if-no-files-found: ignore
+          retention-days: 30
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: factory/issue-${{ github.event.issue.number }}-run-${{ github.run_id }}
+      TITLE: ${{ github.event.issue.title }}
+      CI_WORKFLOW: ${{ inputs.ci_workflow }}
+      BASE: ${{ github.event.repository.default_branch }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/artifacts
+
+      - name: Push the factory branch
+        run: |
+          git apply --index "$RUNNER_TEMP/artifacts/agent/change.patch"
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "$TITLE" -m "Closes #$ISSUE"
+          git push origin "HEAD:refs/heads/$BRANCH"
+
+      # Pushes made with the workflow token do not trigger workflows, but a dispatch does.
+      - name: Run the repo's CI on the branch
+        run: |
+          gh workflow run "$CI_WORKFLOW" --ref "$BRANCH"
+          for _ in $(seq 30); do
+            id=$(gh run list --workflow "$CI_WORKFLOW" --branch "$BRANCH" --event workflow_dispatch --json databaseId --jq '.[0].databaseId')
+            [ -n "$id" ] && break
+            sleep 5
+          done
+          [ -n "$id" ] || { echo "CI run did not start" >&2; exit 1; }
+          gh run watch "$id" --exit-status --interval 15
+
+      - name: Open the pull request
+        run: |
+          {
+            printf 'Closes #%s\n\nMade by the factory, run %s.\n\n## Acceptance criteria\n\n' "$ISSUE" "$RUN_URL"
+            cat "$RUNNER_TEMP/artifacts/criteria/criteria.md"
+          } > "$RUNNER_TEMP/pr.md"
+          gh pr create --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/pr.md"
+
+  report:
+    needs: [gate, agent, verify, publish]
+    if: failure() && needs.gate.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      RESULTS: agent=${{ needs.agent.result }} verify=${{ needs.verify.result }} publish=${{ needs.publish.result }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: criteria
+          path: ${{ runner.temp }}/criteria
+      - name: Comment on the issue
+        run: |
+          {
+            printf 'Factory run failed (%s).\n\nRun: %s\n' "$RESULTS" "$RUN_URL"
+            if [ -s "$RUNNER_TEMP/criteria/criteria.md" ]; then
+              printf '\n## Acceptance criteria\n\n'
+              cat "$RUNNER_TEMP/criteria/criteria.md"
+            fi
+          } > "$RUNNER_TEMP/comment.md"
+          gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/comment.md"
