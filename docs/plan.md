@@ -93,7 +93,7 @@ Human gates: spec approval, PR merge.
 - **Agents**: Claude Code headless in GitHub Actions, personal Anthropic API key with a spend cap and a max-turns limit per run.
 - **Pipeline**: build, test, deploy and monitor are normal CI/CD written once. Agents work inside it.
 - **Reusable factory**: the factory is the product. It must not depend on the target project, so it can later run on any repo, including work repos. The target is only a test track and can be swapped.
-- **Target project**: a mini bank (accounts, deposits, transfers) with a web UI, in its own monorepo with separate frontend and backend folders, built from an almost empty repo by the factory itself. Simple to start, but strict rules (money must add up, no double spend) make shortcuts visible, and it covers every scenario:
+- **Target project**: a mini bank (accounts, deposits, transfers) with a web UI, in its own monorepo ([trungdq2295/mini-bank](https://github.com/trungdq2295/mini-bank)) with separate frontend and backend folders, built from an almost empty repo by the factory itself. Simple to start, but strict rules (money must add up, no double spend) make shortcuts visible, and it covers every scenario:
   - **Incident alerts**: bot customers run against it all the time, so real errors and alerts happen.
   - **Product scaling**: load tests on transfers catch races and slow paths.
   - **Code scaling**: the codebase grows one ticket at a time, so context problems appear as it gets bigger. Features that touch frontend, backend and database together test changes across modules.
@@ -101,9 +101,8 @@ Human gates: spec approval, PR merge.
 
 ## Open questions
 
-1. Name of the mini bank repo.
-2. Deploy target: local Docker/k3d for early phases, free cloud host (Render, Fly.io) once deploy and monitor are under test. Current lean: local first, cloud from Phase 3.
-3. Monitoring stack: simple health check first, Grafana Cloud free tier later.
+1. Deploy target: local Docker/k3d for early phases, free cloud host (Render, Fly.io) once deploy and monitor are under test. Current lean: local first, cloud from Phase 3.
+2. Monitoring stack: simple health check first, Grafana Cloud free tier later.
 
 ## Phases
 
