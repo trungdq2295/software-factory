@@ -53,6 +53,18 @@ Every ticket must have an **Acceptance criteria** section before the factory tou
 3. **Each criterion must be checkable by code**: an action and its expected result. "Works well" is not a criterion.
 4. **Code decides pass or fail, not the agent.** All criteria must pass before a PR is opened.
 
+Format: one HTTP request per line, with the expected status and an optional `jq` check on the body. Lines run in order against the built service, so early lines can create the data later lines need.
+
+```
+## Acceptance criteria
+- POST /v1/categories {"title":"a"} -> 201
+- POST /v1/categories {"title":"b"} -> 201
+- GET /v1/categories?limit=2 -> 200, length == 2
+- GET /v1/categories?limit=-1 -> 400
+```
+
+This covers API behaviour only, not UI or background jobs. The repo is public, so the workflow only accepts issues written by the repo owner.
+
 No TDD for the agent. A test the agent writes for its own code only proves that the code matches the agent's understanding. The agent may still add tests, but they never count as proof that the ticket is done.
 
 ## Target flow
@@ -75,20 +87,18 @@ Human gates: spec approval, PR merge.
 - **Docs**: live in `docs/` inside the repo, versioned with the code. Confluence only for human-facing material, never edited in both places.
 - **Agents**: Claude Code headless in GitHub Actions, personal Anthropic API key with a spend cap and a max-turns limit per run.
 - **Pipeline**: build, test, deploy and monitor are normal CI/CD written once. Agents work inside it.
-- **No toy project**: a toy codebase hides what breaks agents on real projects (context limits, unwritten conventions, cross-module changes, slow or flaky tests). Use a real open-source Go project of meaningful size instead. Candidate: Miniflux (Go, Postgres, migrations, real test suite, Docker).
+- **Target project**: Miniflux 2.3.6 (Apache 2.0, about 46k lines of Go plus 46k lines of tests, Postgres, health and metrics endpoints), copied into `miniflux/` in this repo. One repo keeps issues, workflow, protection and code together. Not a toy project, because a toy hides what breaks agents on real codebases: context limits, unwritten conventions, cross-module changes, slow or flaky tests.
 
 ## Open questions
 
-1. Which real project to use as the target (Miniflux or something else), and fork it into this repo or keep it separate.
-2. Deploy target: local Docker/k3d for early phases, free cloud host (Render, Fly.io) once deploy and monitor are under test. Current lean: local first, cloud from Phase 3.
-3. Monitoring stack: simple health check first, Grafana Cloud free tier later.
-4. Format of acceptance criteria, so that code can run them. Current lean: HTTP request plus expected status and body, written in the issue.
+1. Deploy target: local Docker/k3d for early phases, free cloud host (Render, Fly.io) once deploy and monitor are under test. Current lean: local first, cloud from Phase 3.
+2. Monitoring stack: simple health check first, Grafana Cloud free tier later.
 
 ## Phases
 
 Each phase ends with something working and measurable. Review before starting the next.
 
-0. **Target codebase**: bring in the chosen project, get its tests and build green, write `docs/architecture.md` and `docs/runbook.md`.
+0. **Target codebase**: copy in Miniflux, get its tests and build green, write `docs/architecture.md` and `docs/runbook.md`.
 1. **Single loop**: issue labelled `factory` triggers Actions. Workflow rejects issues without acceptance criteria. Agent reads the issue and `docs/` and implements. The workflow then checks the criteria, runs the existing tests and vet, and opens a PR on pass or comments on the issue on fail. Human merges.
 2. **Gates and graph nodes**: spec node with approval label, CI gate (tests, vet, lint, diff-size limit), separate reviewer agent. Added only where Phase 1 failures cluster.
 3. **Deploy**: merge to main builds an image and deploys it.
@@ -97,4 +107,4 @@ Each phase ends with something working and measurable. Review before starting th
 
 ## Next step
 
-Answer open question 1, then write the Phase 0 detail for approval before creating any code.
+Agree the Phase 0 detail, then start it in its own PR.
