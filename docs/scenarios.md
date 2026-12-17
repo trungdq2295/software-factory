@@ -6,7 +6,7 @@ Status lives here, not in the scenario files: **open**, **in-progress** or **don
 
 | # | Scenario | Description | Status |
 |---|----------|-------------|--------|
-| 1 | [Feature from ticket](scenario/01-feature-from-ticket.md) | Turn a feature ticket into a PR | open |
+| 1 | [Feature from ticket](scenario/01-feature-from-ticket.md) | Turn a feature ticket into a PR | in-progress |
 | 2 | [Bug from ticket](scenario/02-bug-from-ticket.md) | Reproduce a reported bug and fix it | open |
 | 3 | [Alert: diagnose and fix](scenario/03-alert-diagnose-and-fix.md) | Find the cause of an alert and open a fix PR | open |
 | 4 | [Alert: rollback](scenario/04-alert-rollback.md) | Roll back a bad deploy | open |
