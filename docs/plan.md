@@ -57,10 +57,10 @@ Format: one HTTP request per line, with the expected status and an optional `jq`
 
 ```
 ## Acceptance criteria
-- POST /v1/categories {"title":"a"} -> 201
-- POST /v1/categories {"title":"b"} -> 201
-- GET /v1/categories?limit=2 -> 200, length == 2
-- GET /v1/categories?limit=-1 -> 400
+- POST /accounts {"owner":"an"} -> 201
+- POST /accounts/1/deposits {"amount":100} -> 201
+- POST /transfers {"from":1,"to":2,"amount":150} -> 422
+- GET /accounts/1 -> 200, .balance == 100
 ```
 
 This covers API behaviour only, not UI or background jobs. The repo is public, so the workflow only accepts issues written by the repo owner.
@@ -87,18 +87,24 @@ Human gates: spec approval, PR merge.
 - **Docs**: live in `docs/` inside the repo, versioned with the code. Confluence only for human-facing material, never edited in both places.
 - **Agents**: Claude Code headless in GitHub Actions, personal Anthropic API key with a spend cap and a max-turns limit per run.
 - **Pipeline**: build, test, deploy and monitor are normal CI/CD written once. Agents work inside it.
-- **Target project**: Miniflux 2.3.6 (Apache 2.0, about 46k lines of Go plus 46k lines of tests, Postgres, health and metrics endpoints), copied into `miniflux/` in this repo. One repo keeps issues, workflow, protection and code together. Not a toy project, because a toy hides what breaks agents on real codebases: context limits, unwritten conventions, cross-module changes, slow or flaky tests.
+- **Reusable factory**: the factory is the product. It must not depend on the target project, so it can later run on any repo, including work repos. The target is only a test track and can be swapped.
+- **Target project**: a mini bank (accounts, deposits, transfers) in Go and Postgres, built from an almost empty repo by the factory itself. Simple to start, but strict rules (money must add up, no double spend) make shortcuts visible, and it covers every scenario:
+  - **Incident alerts**: bot customers run against it all the time, so real errors and alerts happen.
+  - **Product scaling**: load tests on transfers catch races and slow paths.
+  - **Code scaling**: the codebase grows one ticket at a time, so context problems appear as it gets bigger.
+  - **Everything else** (migrations, dependency updates, flaky tests, docs drift) comes naturally as it grows.
 
 ## Open questions
 
-1. Deploy target: local Docker/k3d for early phases, free cloud host (Render, Fly.io) once deploy and monitor are under test. Current lean: local first, cloud from Phase 3.
-2. Monitoring stack: simple health check first, Grafana Cloud free tier later.
+1. Repo layout: factory and mini bank in this repo, or the mini bank in its own repo that uses the factory. Current lean: own repo, because that proves the factory is reusable.
+2. Deploy target: local Docker/k3d for early phases, free cloud host (Render, Fly.io) once deploy and monitor are under test. Current lean: local first, cloud from Phase 3.
+3. Monitoring stack: simple health check first, Grafana Cloud free tier later.
 
 ## Phases
 
 Each phase ends with something working and measurable. Review before starting the next.
 
-0. **Target codebase**: copy in Miniflux, get its tests and build green, write `docs/architecture.md` and `docs/runbook.md`.
+0. **Starting skeleton**: hand-written mini bank with one endpoint, a health check, Postgres, a CI check and short `docs/architecture.md` and `docs/runbook.md`. Just enough for the factory to have something to grow.
 1. **Single loop**: issue labelled `factory` triggers Actions. Workflow rejects issues without acceptance criteria. Agent reads the issue and `docs/` and implements. The workflow then checks the criteria, runs the existing tests and vet, and opens a PR on pass or comments on the issue on fail. Human merges.
 2. **Gates and graph nodes**: spec node with approval label, CI gate (tests, vet, lint, diff-size limit), separate reviewer agent. Added only where Phase 1 failures cluster.
 3. **Deploy**: merge to main builds an image and deploys it.
