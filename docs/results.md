@@ -22,6 +22,23 @@ One row per factory run. Costs are what Claude Code reports; on the subscription
 | 9 | 2026-12-19 | claude, claude-sonnet-5-5 | same | clarify asked 5 questions, stopped | 39 s (clarify) | 4 | $0.07 | Questions were good but about business rules (validation, deposit tests), because the ticket used business scenarios for a refactor |
 | 10 | 2026-12-19 | claude, claude-sonnet-5-5 | 3 structure rules (cmd, repository, domain) | clarify ready, PR [#20](https://github.com/trungdq2295/mini-bank/pull/20), 3/3, merged | 28 s clarify, 73 s agent | 8 | $0.12 | New phrases read the package graph with go list. Layout matched; names left open by the ticket (api, service) were the agent's choice |
 
+## mini-bank#23 "Withdraw money"
+
+| # | Date | Agent and model | Criteria | Outcome | Agent time | Turns | Cost (est.) | Notes |
+|---|------|-----------------|----------|---------|-----------|-------|-------------|-------|
+| 11 | 2026-12-19 | claude, claude-sonnet-5-5 | 3 scenarios | PR [#24](https://github.com/trungdq2295/mini-bank/pull/24), merged | 64 s | 6 | $0.11 | First run with all Phase 2 gates: clarify ready, factory/acceptance status on the tested tree, reviewer found nothing, one issue comment, 89 lines |
+
+## Billing service (monorepo, billing/)
+
+| # | Date | Agent and model | Ticket | Outcome | Agent time | Turns | Cost (est.) | Notes |
+|---|------|-----------------|--------|---------|-----------|-------|-------------|-------|
+| 12 | 2026-12-19 | claude, claude-sonnet-5-5 | [#26](https://github.com/trungdq2295/mini-bank/issues/26) billing skeleton | PR [#27](https://github.com/trungdq2295/mini-bank/pull/27), merged | 108 s | 6 | $0.10 | Reviewer posted 6 findings: no CI for billing, no tests, the service ran CREATE DATABASE itself. The CI gap was in .github/, which the agent may not touch, so it was fixed by hand |
+| 13 | 2026-12-19 | claude, claude-sonnet-5-5 | [#29](https://github.com/trungdq2295/mini-bank/issues/29) storage interface, in-memory store | PR [#30](https://github.com/trungdq2295/mini-bank/pull/30), merged | 51 s | 4 | $0.08 | Rules the scenarios cannot check (no CREATE DATABASE, a health test, a compose healthcheck) were followed anyway. Reviewer caught a bug outside the agent's reach: the CI cache path pointed at the deleted go.sum |
+| 14 | 2026-12-19 | claude, claude-sonnet-5-5 | [#33](https://github.com/trungdq2295/mini-bank/issues/33) pay a bill | PR [#34](https://github.com/trungdq2295/mini-bank/pull/34), merged | 67 s | 5 | $0.13 | First cross-service ticket: billing charges the bank over HTTP and the scenarios check the bank balance. Reviewer found the double charge risk on its own (withdraw before save, timeout with no key) |
+| 15 | 2026-12-19 | claude, claude-sonnet-5-5 | [#36](https://github.com/trungdq2295/mini-bank/issues/36) no double charge | verify failed | 62 s | 6 | $0.09 | Keys were global, so scenario 2 reused scenario 1's key and got another account's payment. The ticket never said a key belongs to one account; the agent took the literal reading |
+| 16 | 2026-12-19 | claude, claude-sonnet-5-5 | #36 with keys per account and a two customer scenario | PR [#37](https://github.com/trungdq2295/mini-bank/pull/37), merged | 52 s | 6 | $0.09 | Reviewer posted 6 findings: the lock map grows forever, waits ignore cancellation, no unit tests for the new paths |
+| 17 | 2026-12-19 | claude, claude-sonnet-5-5 | [#38](https://github.com/trungdq2295/mini-bank/issues/38) harden idempotency, written from the review of #37 | PR [#39](https://github.com/trungdq2295/mini-bank/pull/39), merged | 67 s | 5 | $0.09 | Scenarios only guard behaviour (they passed on main before the change); the real checks were unit tests in CI and the reviewer. Tests passed 50 runs with -race locally |
+
 ## Findings so far
 
 1. **Harness bugs showed up before agent bugs.** Most failed runs were caused by the pipeline or the provider (unlinked CI, no visibility, quotas), not by the code the agent wrote.
@@ -31,3 +48,6 @@ One row per factory run. Costs are what Claude Code reports; on the subscription
 5. **An ambiguous ticket gets a guess, not a question.** Run 8 built a valid but unwanted layout. With the clarify step (run 9) the agent asked instead. Asking costs about 30 s and $0.07.
 6. **Criteria shape the questions.** Business scenarios on a refactor ticket made the agent ask about business rules. Structure rules (run 10) made the ticket clear enough to need no questions at all.
 7. **Structure can be checked by code** when it is phrased as dependency rules over the package graph. What the rules do not name (package names, pkg/) is still the agent's choice and stays with the reviewer.
+8. **The reviewer finds what the criteria do not check.** On every billing ticket it raised real issues (missing CI, unsafe DB setup, the double charge risk, an unbounded lock map), some outside the files the agent may edit. The factory cannot act on its own review yet: a person turns findings into a ticket (run 17).
+9. **Scenarios share one running stack, so state leaks between them.** Run 15 failed because a key from one scenario was still remembered in the next. That exposed a real gap in the ticket (keys were not scoped to an account), not a test bug.
+10. **Hardening tickets need checks other than scenarios.** When behaviour must stay the same, the scenarios pass before and after the change. Unit tests in repo CI and the reviewer carry the weight.
