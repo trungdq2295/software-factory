@@ -10,7 +10,9 @@ Phase 1 is a reusable GitHub Actions workflow, [factory.yml](../.github/workflow
 4. **verify**: a fresh runner applies the patch, starts the app and runs the criteria with the [criteria tool](../cmd/criteria/main.go). A patch that touches `.github/` is rejected.
 5. **publish**: checks that its commit has exactly the git tree verify tested (the fingerprint), pushes the branch `factory/issue-N-run-ID` and opens the PR as the factory GitHub App. Because an App opened it, the repo's CI runs on the PR as normal and its required checks gate the merge. This is the only job that can write, and it never runs code the agent wrote. It then sets a **factory/acceptance** commit status naming the tested tree. The status is not meant to be a required check, since human PRs never get it. The caller workflow must grant `statuses: write`.
 6. **review**: a fresh agent session reads the issue, the diff and the criteria results and lists bugs, gaps and unrequested changes as JSON, checked by [review.sh](../agents/review.sh). The factory posts them as one PR review with event COMMENT. It never approves. A failed review leaves the PR in place.
-7. **report**: if the clarify, agent, verify or publish job fails, a comment on the issue links to the run and shows the criteria results.
+7. **report**: if the clarify, agent, verify or publish job fails, the run comment is replaced with the failure, the run link and the criteria results.
+
+Each run has one comment on the issue. The gate opens it once the criteria are valid, and every later step edits it: clarify's questions, the agent's live log, the PR link, or the failure. Only a run stopped by the gate posts its own short comment instead.
 
 The repo owner reviews and merges the PR. The App opened it, so the owner's code-owner approval counts. A red CI on the PR shows on the PR itself, not as an issue comment.
 
@@ -68,7 +70,7 @@ Each agent is one script in [agents/](../agents). The workflow calls it as `agen
 
 **turns** and **cost_usd** are null when the agent does not report them. For gemini, **model** may be a comma-separated list. The next model is tried only when the previous one failed without changing any files, for example when Google is overloaded (503) or the free daily quota is used up.
 
-While the agent runs, [progress.sh](../agents/progress.sh) keeps one comment on the issue updated every minute with the last lines of the agent log. The agent job therefore has **issues: write**, and the agent can see that token. [contract_test.sh](../agents/contract_test.sh) checks every script against a fake `npx`.
+While the agent runs, [progress.sh](../agents/progress.sh) keeps the run comment updated every minute with the last lines of the agent log. The agent job therefore has **issues: write**, and the agent can see that token. [contract_test.sh](../agents/contract_test.sh) checks every script against a fake `npx`.
 
 | Agent | Secret | Default model |
 |-------|--------|---------------|
