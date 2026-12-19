@@ -369,7 +369,7 @@ jobs:
             "$RUNNER_TEMP/criteria" wait "$BASE_URL"
             BASE_URL="$BASE_URL" "./$SCENARIOS" "$RUNNER_TEMP/issue.feature" > "$RUNNER_TEMP/scenarios.log" 2>&1
             status=$?
-            { echo '```text'; grep -vE '^(=== RUN|--- (PASS|FAIL)|PASS$|FAIL$|ok |FAIL\s)' "$RUNNER_TEMP/scenarios.log"; echo '```'; } > "$RUNNER_TEMP/criteria.md"
+            { echo '```text'; grep -vE '^(=== RUN|--- (PASS|FAIL)|PASS$|FAIL$|ok |FAIL\s|go: downloading )' "$RUNNER_TEMP/scenarios.log"; echo '```'; } > "$RUNNER_TEMP/criteria.md"
           else
             "$RUNNER_TEMP/criteria" run "$RUNNER_TEMP/issue.md" "$BASE_URL" > "$RUNNER_TEMP/criteria.md" 2>&1
             status=$?
