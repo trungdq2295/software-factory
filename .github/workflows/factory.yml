@@ -316,6 +316,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    outputs:
+      tree: ${{ steps.apply.outputs.tree }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -339,6 +341,7 @@ jobs:
           path: ${{ runner.temp }}/agent
 
       - name: Apply the patch
+        id: apply
         env:
           SCENARIOS: ${{ inputs.scenarios }}
         run: |
@@ -350,6 +353,8 @@ jobs:
           fi
           git apply --index "$RUNNER_TEMP/agent/change.patch"
           git diff --cached --stat
+          # The fingerprint of the code under test. publish checks its commit has the same tree.
+          echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
 
       - name: Start the app
         env:
@@ -390,7 +395,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      statuses: write
     env:
+      VERIFIED_TREE: ${{ needs.verify.outputs.tree }}
       BRANCH: factory/issue-${{ github.event.issue.number }}-run-${{ github.run_id }}
       TITLE: ${{ github.event.issue.title }}
       BASE: ${{ github.event.repository.default_branch }}
@@ -411,6 +418,7 @@ jobs:
           path: ${{ runner.temp }}/artifacts
 
       - name: Push the factory branch
+        id: push
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
@@ -420,7 +428,23 @@ jobs:
           git -c user.name="$APP_SLUG[bot]" \
               -c user.email="$bot_id+$APP_SLUG[bot]@users.noreply.github.com" \
               commit -q -m "$TITLE" -m "Closes #$ISSUE"
+          tree=$(git rev-parse 'HEAD^{tree}')
+          if [ -z "$VERIFIED_TREE" ] || [ "$tree" != "$VERIFIED_TREE" ]; then
+            echo "commit tree $tree is not the tree verify tested (${VERIFIED_TREE:-none})" >&2
+            exit 1
+          fi
           git push origin "HEAD:refs/heads/$BRANCH"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # Workflow token: the App has no statuses permission. Not a required check, so human PRs are not blocked.
+      - name: Mark the commit as tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.push.outputs.sha }}
+        run: |
+          gh api "repos/$GH_REPO/statuses/$SHA" \
+            -f state=success -f context=factory/acceptance -f target_url="$RUN_URL" \
+            -f description="Acceptance criteria passed on tree ${VERIFIED_TREE:0:12}" > /dev/null
 
       # Opened with the App token, so the repo's CI runs on the PR and its required checks gate the merge.
       - name: Open the pull request
@@ -434,7 +458,7 @@ jobs:
             printf '\n\n## Why\n\nCloses #%s.\n\n' "$ISSUE"
             printf '## How it was verified\n\nFactory run %s applied this change on a fresh runner, started the app and ran the acceptance criteria written in the issue:\n\n' "$RUN_URL"
             cat "$RUNNER_TEMP/artifacts/criteria/criteria.md"
-            printf '\nThe repo'"'"'s CI runs on this PR.\n\n'
+            printf '\nThe tested code has git tree `%s`, the same as this PR'"'"'s commit (check with `git rev-parse COMMIT^{tree}`). The **factory/acceptance** status on the commit records it. The repo'"'"'s CI also runs on this PR.\n\n' "$VERIFIED_TREE"
             printf '## Not verified\n\nAnything the acceptance criteria do not cover. Tests the agent wrote are not proof that the issue is done.\n'
           } > "$RUNNER_TEMP/pr.md"
           gh pr create --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/pr.md"
