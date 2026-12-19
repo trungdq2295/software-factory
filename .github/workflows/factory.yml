@@ -34,8 +34,12 @@ on:
         type: string
         default: "2"
     secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        description: Token from `claude setup-token`, uses the owner's Claude subscription. Give this or ANTHROPIC_API_KEY.
+        required: false
       ANTHROPIC_API_KEY:
-        required: true
+        description: Pay-as-you-go API key. Give this or CLAUDE_CODE_OAUTH_TOKEN.
+        required: false
 
 permissions: {}
 
@@ -107,6 +111,7 @@ jobs:
 
       - name: Implement the issue
         env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           TITLE: ${{ github.event.issue.title }}
           BODY: ${{ github.event.issue.body }}
@@ -115,6 +120,10 @@ jobs:
           MODEL: ${{ inputs.model }}
           BUDGET: ${{ inputs.max_budget_usd }}
         run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "set the CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY secret" >&2
+            exit 1
+          fi
           cat > "$RUNNER_TEMP/prompt.md" <<EOF
           Implement GitHub issue #$ISSUE in this repository.
 

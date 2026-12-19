@@ -16,7 +16,11 @@ The repo owner reviews and merges the PR. The bot opened it, so the owner's code
 
 1. Add a caller workflow, see [mini-bank's](https://github.com/trungdq2295/mini-bank/blob/main/.github/workflows/factory.yml). Pin `uses:` to a software-factory commit SHA and pass the same SHA as **factory_ref**.
 2. Add `workflow_dispatch:` to the repo's CI workflow, so the factory can run it on its branch. Pushes made with the workflow token do not start workflows by themselves.
-3. Add the secret: `gh secret set ANTHROPIC_API_KEY -R OWNER/REPO`. Set a spend limit on the key in the Anthropic console. Each run also stops at **max_budget_usd** (default 2).
+3. Add one secret for Claude Code:
+   - **CLAUDE_CODE_OAUTH_TOKEN** (uses your Claude subscription): run `claude setup-token`, then `gh secret set CLAUDE_CODE_OAUTH_TOKEN -R OWNER/REPO`. Runs count against the plan's usage limits.
+   - **ANTHROPIC_API_KEY** (pay as you go): `gh secret set ANTHROPIC_API_KEY -R OWNER/REPO`, with a spend limit on the key in the Anthropic console. Each run also stops at **max_budget_usd** (default 2).
+
+   If both are set, Claude Code uses the API key.
 4. Turn on **Settings, Actions, General, Allow GitHub Actions to create and approve pull requests**. Without it the publish step cannot open the PR. Bot approvals do not count as code-owner approval, so the owner still decides.
 5. Create the **factory** label.
 
