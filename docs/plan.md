@@ -72,6 +72,39 @@ Background jobs are not covered yet. The repo is public, so the workflow only ac
 
 No TDD for the agent. A test the agent writes for its own code only proves that the code matches the agent's understanding. The agent may still add tests, but they never count as proof that the ticket is done.
 
+### Next format: user stories with scenarios
+
+HTTP lines are engineer language. A PM writes "a customer deposits ₫100", not `POST /accounts/1/deposits`. Letting the agent translate the PM's words into checks would bring back the agent grading itself, so the translation must stay deterministic or human-approved.
+
+A ticket becomes a **user story** (the why, context for the agent, never graded) plus **scenarios** in Given/When/Then (the checks):
+
+```
+Deposit money
+
+As a customer, I want to deposit money so that I can fund my account.
+
+## Acceptance criteria
+Scenario: deposit adds to the balance
+  Given a customer "An" with balance ₫100
+  When An deposits ₫50
+  Then An's balance is ₫150
+
+Scenario: zero or negative amounts are refused
+  Given a customer "An" with balance ₫100
+  When An deposits ₫0
+  Then the deposit is refused
+  And An's balance is ₫100
+```
+
+Rules:
+
+1. **Step library**: every phrase ("deposits ₫X", "balance is ₫X") is code written once by an engineer, calling the API or driving the UI. The same phrase always runs the same code.
+2. **Gate**: every scenario line must match a phrase in the library. An unknown phrase stops the run before the agent is called, like missing criteria do now.
+3. **New phrases**: an agent may draft the code for a missing phrase, but only as its own PR that a human reviews. The coding agent never writes or edits steps.
+4. **HTTP lines stay** for engineer tickets such as bugs and incidents, where engineers write the criteria.
+
+Research question: how much of a PM's language can a fixed step library cover before it gets in the way.
+
 ## Target flow
 
 Where this may end up, not what gets built first.
@@ -110,7 +143,7 @@ Each phase ends with something working and measurable. Review before starting th
 
 0. **Starting skeleton** (done, [mini-bank#1](https://github.com/trungdq2295/mini-bank/pull/1)): hand-written mini bank with one backend endpoint, one frontend page, a health check, Postgres, a CI check and short `docs/architecture.md` and `docs/runbook.md`. Just enough for the factory to have something to grow.
 1. **Single loop** (in progress, see [usage.md](usage.md)): issue labelled `factory` triggers Actions. Workflow rejects issues without acceptance criteria. Agent reads the issue and `docs/` and implements. The workflow then checks the criteria, runs the existing tests and vet, and opens a PR on pass or comments on the issue on fail. Human merges.
-2. **Gates and graph nodes**: spec node with approval label, CI gate (tests, vet, lint, diff-size limit), separate reviewer agent. Added only where Phase 1 failures cluster.
+2. **Gates and graph nodes**: user stories with scenarios and a step library (see [Next format](#next-format-user-stories-with-scenarios)), spec node with approval label, CI gate (tests, vet, lint, diff-size limit), separate reviewer agent. Added only where Phase 1 failures cluster.
 3. **Deploy**: merge to main builds an image and deploys it.
 4. **Monitor and close the loop**: health and error-rate alerts. An alert opens a new issue with logs and a runbook link, which feeds back into Phase 1.
 5. **Measure**: merge rate without human rewrite, retries, cost and time per issue. This is the research output.
