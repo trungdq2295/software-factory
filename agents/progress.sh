@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # progress.sh LOG_FILE: while the agent runs, keep one issue comment updated with the
 # last lines of LOG_FILE. Stops after LOG_FILE.done appears. Needs GH_TOKEN, GH_REPO,
-# ISSUE, AGENT and RUN_URL.
+# ISSUE, AGENT and RUN_URL. With COMMENT_ID set, edits that comment instead of posting one.
 set -uo pipefail
 log=$1
 interval=${PROGRESS_INTERVAL:-60}
-comment_id=""
+comment_id=${COMMENT_ID:-}
 
 post() {
   local state=$1 body

@@ -77,6 +77,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       issues: write
+    outputs:
+      comment: ${{ steps.comment.outputs.id }}
     steps:
       - name: Only the repo owner can start the factory
         env:
@@ -132,6 +134,16 @@ jobs:
             echo "$out"
           fi
 
+      # The one comment of this run. Later jobs edit it instead of posting more.
+      - name: Open the run comment
+        id: comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          printf '**Factory run** · [run](%s)\n\nCriteria are valid. Checking whether the issue is clear enough to build.\n' "$RUN_URL" > "$RUNNER_TEMP/comment.md"
+          echo "id=$(factory/agents/run-comment.sh "$RUNNER_TEMP/comment.md")" >> "$GITHUB_OUTPUT"
+
   clarify:
     needs: gate
     runs-on: ubuntu-24.04
@@ -163,6 +175,8 @@ jobs:
         timeout-minutes: 20
         env:
           CLARIFY: ${{ inputs.clarify }}
+          COMMENT_ID: ${{ needs.gate.outputs.comment }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           AGENT: ${{ inputs.agent }}
           OWNER: ${{ github.repository_owner }}
           # Comments and labels only. The agent can see it too.
@@ -197,10 +211,10 @@ jobs:
             exit 0
           fi
           {
-            printf 'The factory has questions before building this. Answer in a comment or edit the issue, then add the **factory** label again.\n\n'
+            printf '**Factory run** · [run](%s)\n\nThe factory has questions before building this. Answer in a comment or edit the issue, then add the **factory** label again.\n\n' "$RUN_URL"
             jq -r '.questions | to_entries[] | "\(.key + 1). \(.value)"' "$decision"
           } > "$RUNNER_TEMP/questions.md"
-          gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/questions.md"
+          "$agents/run-comment.sh" "$RUNNER_TEMP/questions.md" > /dev/null
           gh label create needs-clarification --color FBCA04 --description "The factory asked questions" --force > /dev/null
           gh issue edit "$ISSUE" --add-label needs-clarification --remove-label factory > /dev/null
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -214,7 +228,7 @@ jobs:
           retention-days: 30
 
   agent:
-    needs: clarify
+    needs: [gate, clarify]
     if: needs.clarify.outputs.ready == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -248,6 +262,7 @@ jobs:
         timeout-minutes: 20
         env:
           AGENT: ${{ inputs.agent }}
+          COMMENT_ID: ${{ needs.gate.outputs.comment }}
           # Only for the progress comment. The agent can see it too: it allows issue comments, nothing else.
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -390,11 +405,12 @@ jobs:
           retention-days: 30
 
   publish:
-    needs: verify
+    needs: [gate, verify]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
+      issues: write
       statuses: write
     outputs:
       pr: ${{ steps.open.outputs.pr }}
@@ -468,6 +484,21 @@ jobs:
           url=$(gh pr create --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/pr.md")
           echo "$url"
           echo "pr=${url##*/}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: trungdq2295/software-factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory
+          persist-credentials: false
+      - name: Update the run comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENT_ID: ${{ needs.gate.outputs.comment }}
+          PR: ${{ steps.open.outputs.pr }}
+        run: |
+          printf '**Factory run** · [run](%s)\n\nOpened #%s. Acceptance criteria passed on tree `%s`. A review from a separate agent session follows on the PR.\n' \
+            "$RUN_URL" "$PR" "${VERIFIED_TREE:0:12}" > "$RUNNER_TEMP/comment.md"
+          .factory/agents/run-comment.sh "$RUNNER_TEMP/comment.md" > /dev/null
 
   review:
     needs: publish
@@ -545,6 +576,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      contents: read
       issues: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -556,13 +588,21 @@ jobs:
         with:
           name: criteria
           path: ${{ runner.temp }}/criteria
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: trungdq2295/software-factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory
+          persist-credentials: false
       - name: Comment on the issue
+        env:
+          COMMENT_ID: ${{ needs.gate.outputs.comment }}
         run: |
           {
-            printf 'Factory run failed (%s).\n\nRun: %s\n' "$RESULTS" "$RUN_URL"
+            printf '**Factory run** · [run](%s)\n\nFailed (%s).\n' "$RUN_URL" "$RESULTS"
             if [ -s "$RUNNER_TEMP/criteria/criteria.md" ]; then
               printf '\n## Acceptance criteria\n\n'
               cat "$RUNNER_TEMP/criteria/criteria.md"
             fi
           } > "$RUNNER_TEMP/comment.md"
-          gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/comment.md"
+          .factory/agents/run-comment.sh "$RUNNER_TEMP/comment.md" > /dev/null
