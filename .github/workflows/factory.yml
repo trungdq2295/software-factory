@@ -295,6 +295,7 @@ jobs:
           - Every line under "Acceptance criteria" must pass. After you finish, the harness starts the app with \`$START\` and checks each line against $BASE_URL on a fresh database${SCENARIOS:+, running the scenarios with $SCENARIOS}. You cannot change the criteria.
           - Keep the existing tests passing. Update docs/ when behaviour changes.
           - Do not edit anything under .github/${SCENARIOS:+ or $(dirname "$SCENARIOS")/}.
+          - Keep the whole change under 400 changed lines (added plus deleted). Bigger patches are rejected.
           - Do not commit or push. Leave your changes in the working tree.
           EOF
           log="$RUNNER_TEMP/agent.log"
@@ -360,12 +361,22 @@ jobs:
         env:
           SCENARIOS: ${{ inputs.scenarios }}
         run: |
+          patch="$RUNNER_TEMP/agent/change.patch"
+          # The reason goes into criteria.md so the report shows it.
+          reject() {
+            echo "$1" >&2
+            printf '```text\n%s\n```\n' "$1" > "$RUNNER_TEMP/criteria.md"
+            exit 1
+          }
           protected='^\.github/'
           [ -n "$SCENARIOS" ] && protected="$protected|^$(dirname "$SCENARIOS")/"
-          if git apply --numstat "$RUNNER_TEMP/agent/change.patch" | cut -f3 | grep -qE "$protected"; then
-            echo "patch changes .github/ or the scenario steps, which the agent must not touch" >&2
-            exit 1
+          if git apply --numstat "$patch" | cut -f3 | grep -qE "$protected"; then
+            reject "patch changes .github/ or the scenario steps, which the agent must not touch"
           fi
+          # Binary files count as 0 lines (numstat prints "-").
+          changed=$(git apply --numstat "$patch" | awk '{ a = ($1 == "-") ? 0 : $1; d = ($2 == "-") ? 0 : $2; n += a + d } END { print n + 0 }')
+          echo "changed lines: $changed"
+          [ "$changed" -le 400 ] || reject "patch changes $changed lines, the limit is 400. Split the issue into smaller ones."
           git apply --index "$RUNNER_TEMP/agent/change.patch"
           git diff --cached --stat
           # The fingerprint of the code under test. publish checks its commit has the same tree.
