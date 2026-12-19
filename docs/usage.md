@@ -5,10 +5,11 @@ Phase 1 is a reusable GitHub Actions workflow, [factory.yml](../.github/workflow
 ## How a run goes
 
 1. **gate**: the issue author and the person who added the label must both be the repo owner, and the issue must have a valid **Acceptance criteria** section. Otherwise the run comments on the issue and stops. The agent is not called and nothing is spent.
-2. **agent**: the chosen agent (see [Agents](#agents)) edits a fresh checkout. This job has a read-only token and cannot push. Its only output is a patch, saved as the **agent** artifact together with the prompt, the agent's raw output and its result.
-3. **verify**: a fresh runner applies the patch, starts the app and runs the criteria with the [criteria tool](../cmd/criteria/main.go). A patch that touches `.github/` is rejected.
-4. **publish**: pushes the branch `factory/issue-N-run-ID` and opens the PR as the factory GitHub App. Because an App opened it, the repo's CI runs on the PR as normal and its required checks gate the merge. This is the only job that can write, and it never runs code the agent wrote.
-5. **report**: if the agent, verify or publish job fails, a comment on the issue links to the run and shows the criteria results.
+2. **clarify**: the agent reads the issue, the owner's comments on it and the repo, and only decides whether it can build without guessing. Its answer is JSON, checked by [clarify.sh](../agents/clarify.sh): `{"ready": true}` lets the run go on; `{"ready": false, "questions": [...]}` posts the questions on the issue, swaps the **factory** label for **needs-clarification** and stops. Answer in a comment or edit the issue, then add **factory** again. Answers are passed to the next clarify and to the agent. Anything other than valid JSON fails the run. Turn it off with `clarify: false`.
+3. **agent**: the chosen agent (see [Agents](#agents)) edits a fresh checkout. This job has a read-only token and cannot push. Its only output is a patch, saved as the **agent** artifact together with the prompt, the agent's raw output and its result.
+4. **verify**: a fresh runner applies the patch, starts the app and runs the criteria with the [criteria tool](../cmd/criteria/main.go). A patch that touches `.github/` is rejected.
+5. **publish**: pushes the branch `factory/issue-N-run-ID` and opens the PR as the factory GitHub App. Because an App opened it, the repo's CI runs on the PR as normal and its required checks gate the merge. This is the only job that can write, and it never runs code the agent wrote.
+6. **report**: if the clarify, agent, verify or publish job fails, a comment on the issue links to the run and shows the criteria results.
 
 The repo owner reviews and merges the PR. The App opened it, so the owner's code-owner approval counts. A red CI on the PR shows on the PR itself, not as an issue comment.
 
@@ -29,6 +30,7 @@ The repo owner reviews and merges the PR. The App opened it, so the owner's code
 | base_url | URL the criteria paths are relative to |
 | app_client_id | Client ID of the factory GitHub App |
 | scenarios | script in the target repo that runs Given/When/Then scenarios, see [Scenarios](#scenarios), default empty |
+| clarify | ask before building, default true |
 | agent | script name in `agents/`, default claude |
 | model | model for the agent, empty uses the agent's default |
 | max_budget_usd | spend limit for one agent run, default 2, only claude uses it |
