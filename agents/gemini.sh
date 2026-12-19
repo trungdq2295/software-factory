@@ -7,7 +7,7 @@ prompt=$1 result=$2
 raw="${result%.json}.raw.jsonl"
 : > "$raw"
 
-IFS=',' read -r -a models <<< "${MODEL:-gemini-2.5-flash,gemini-2.5-pro}"
+IFS=',' read -r -a models <<< "${MODEL:-gemini-3.8-flash,gemini-3.5-flash-lite}"
 
 run_model() {
   # --skip-trust: headless runs in a fresh checkout refuse to start without it.
