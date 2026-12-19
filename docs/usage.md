@@ -51,11 +51,13 @@ Each agent is one script in [agents/](../agents). The workflow calls it as `agen
 {"ok": true, "summary": "what the agent says it did", "turns": 4, "cost_usd": 0.08}
 ```
 
-**turns** and **cost_usd** are null when the agent does not report them. [contract_test.sh](../agents/contract_test.sh) checks every script against a fake `npx`.
+**turns** and **cost_usd** are null when the agent does not report them. For gemini, **model** may be a comma-separated list. The next model is tried only when the previous one failed without changing any files, for example when Google is overloaded (503) or the free daily quota is used up.
+
+While the agent runs, [progress.sh](../agents/progress.sh) keeps one comment on the issue updated every minute with the last lines of the agent log. The agent job therefore has **issues: write**, and the agent can see that token. [contract_test.sh](../agents/contract_test.sh) checks every script against a fake `npx`.
 
 | Agent | Secret | Default model |
 |-------|--------|---------------|
-| gemini | **GEMINI_API_KEY**, free key from https://aistudio.google.com/apikey. Free-tier prompts may be used by Google to improve its models. | Gemini CLI default |
+| gemini | **GEMINI_API_KEY**, free key from https://aistudio.google.com/apikey. Free-tier prompts may be used by Google to improve its models. | gemini-2.5-flash, then gemini-2.5-pro |
 | claude | **CLAUDE_CODE_OAUTH_TOKEN** from `claude setup-token` (Claude subscription), or **ANTHROPIC_API_KEY** (pay as you go). If both are set, Claude Code uses the API key. | claude-sonnet-5-5 |
 
 To add an agent: add `agents/NAME.sh` that follows the contract, add a case to the contract test, and pass its secret through the agent job in factory.yml.
