@@ -112,6 +112,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -139,6 +140,9 @@ jobs:
         timeout-minutes: 20
         env:
           AGENT: ${{ inputs.agent }}
+          # Only for the progress comment. The agent can see it too: it allows issue comments, nothing else.
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -163,7 +167,13 @@ jobs:
           - Do not edit anything under .github/.
           - Do not commit or push. Leave your changes in the working tree.
           EOF
-          "$RUNNER_TEMP/factory/agents/$AGENT.sh" "$RUNNER_TEMP/prompt.md" "$RUNNER_TEMP/result.json"
+          log="$RUNNER_TEMP/agent.log"
+          : > "$log"
+          "$RUNNER_TEMP/factory/agents/progress.sh" "$log" &
+          progress=$!
+          "$RUNNER_TEMP/factory/agents/$AGENT.sh" "$RUNNER_TEMP/prompt.md" "$RUNNER_TEMP/result.json" 2>&1 | tee -a "$log"
+          touch "$log.done"
+          wait "$progress"
           jq --arg agent "$AGENT" '{agent: $agent} + .' "$RUNNER_TEMP/result.json" | tee "$RUNNER_TEMP/agent.json"
           jq -e .ok "$RUNNER_TEMP/agent.json" > /dev/null
 
