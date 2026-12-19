@@ -136,6 +136,7 @@ jobs:
           node-version: 24.24.0
 
       - name: Implement the issue
+        timeout-minutes: 20
         env:
           AGENT: ${{ inputs.agent }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -179,7 +180,7 @@ jobs:
           path: |
             ${{ runner.temp }}/prompt.md
             ${{ runner.temp }}/agent.json
-            ${{ runner.temp }}/result.raw.json
+            ${{ runner.temp }}/result.raw.*
             ${{ runner.temp }}/change.patch
           if-no-files-found: ignore
           retention-days: 30

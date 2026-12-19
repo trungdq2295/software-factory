@@ -40,8 +40,16 @@ check "claude error result" claude '{"is_error":true,"result":"budget","num_turn
   '{"ok":false,"summary":"budget","turns":9,"cost_usd":2}'
 check "claude crash" claude 'not json' 1 \
   '{"ok":false,"summary":"agent exited 1 without a JSON result","turns":null,"cost_usd":null}'
-check "gemini success" gemini '{"response":"done","stats":{}}' 0 \
+check "gemini success" gemini '{"type":"init","model":"m1"}
+{"type":"message","role":"user","content":"do the thing"}
+{"type":"tool_use","tool_name":"read_file","parameters":{"path":"README.md"}}
+{"type":"message","role":"assistant","content":"do","delta":true}
+{"type":"message","role":"assistant","content":"ne","delta":true}
+{"type":"result","status":"success","stats":{}}' 0 \
   '{"ok":true,"summary":"done","turns":null,"cost_usd":null}'
+check "gemini error result" gemini '{"type":"init"}
+{"type":"result","status":"error","error":{"message":"quota"}}' 1 \
+  '{"ok":false,"summary":"","turns":null,"cost_usd":null}'
 check "gemini error" gemini '' 144 \
   '{"ok":false,"summary":"agent exited 144 without a JSON result","turns":null,"cost_usd":null}'
 
