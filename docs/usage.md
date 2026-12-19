@@ -28,6 +28,7 @@ The repo owner reviews and merges the PR. The App opened it, so the owner's code
 | start | shell command that builds and starts the app in the background |
 | base_url | URL the criteria paths are relative to |
 | app_client_id | Client ID of the factory GitHub App |
+| scenarios | script in the target repo that runs Given/When/Then scenarios, see [Scenarios](#scenarios), default empty |
 | agent | script name in `agents/`, default gemini |
 | model | model for the agent, empty uses the agent's default |
 | max_budget_usd | spend limit for one agent run, default 2, only claude uses it |
@@ -42,6 +43,17 @@ PRs opened with the workflow token do not start the repo's CI, so the factory pu
 4. Where can it be installed: **Only on this account**. Create it.
 5. Note the **Client ID**, then **Generate a private key** (a .pem file downloads).
 6. **Install App**, **Only select repositories**, pick the target repo.
+
+## Scenarios
+
+Criteria come in two formats, picked per ticket:
+
+- **HTTP lines** (`- POST /accounts {...} -> 201`), run by the criteria tool. For engineer tickets.
+- **Given/When/Then scenarios** (`Scenario:` lines), for tickets written as user stories. The factory turns the section into a Gherkin feature file and hands it to the repo's **scenarios** script, which owns the step code (mini-bank uses godog, see its `acceptance/`).
+
+The script contract: `SCRIPT FEATURE_FILE` with **BASE_URL** set runs the scenarios and exits 0 when all pass. With **DRY_RUN=1** it only checks that every line matches a step. The gate does the dry run before the agent is called, so an unknown phrase stops the run with a comment that names it.
+
+The agent may not edit the script's folder: verify rejects a patch that touches it, the same as `.github/`.
 
 ## Agents
 

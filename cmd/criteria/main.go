@@ -2,6 +2,8 @@
 //
 //	criteria check ISSUE_FILE
 //	criteria run ISSUE_FILE BASE_URL
+//	criteria feature ISSUE_FILE FEATURE_FILE  prints "scenarios" and writes the feature, or prints "http"
+//	criteria wait BASE_URL
 package main
 
 import (
@@ -22,12 +24,27 @@ func main() {
 }
 
 func run(args []string) error {
-	if len(args) < 2 || (args[0] == "run" && len(args) < 3) {
-		return fmt.Errorf("usage: criteria check ISSUE_FILE | criteria run ISSUE_FILE BASE_URL")
+	if len(args) < 2 || ((args[0] == "run" || args[0] == "feature") && len(args) < 3) {
+		return fmt.Errorf("usage: criteria check ISSUE_FILE | run ISSUE_FILE BASE_URL | feature ISSUE_FILE FEATURE_FILE | wait BASE_URL")
+	}
+	if args[0] == "wait" {
+		return waitReady(&http.Client{Timeout: 10 * time.Second}, args[1], 90*time.Second)
 	}
 	body, err := os.ReadFile(args[1])
 	if err != nil {
 		return err
+	}
+	if args[0] == "feature" {
+		feature, ok, err := criteria.Scenarios(string(body))
+		if err != nil {
+			return err
+		}
+		if !ok {
+			fmt.Println("http")
+			return nil
+		}
+		fmt.Println("scenarios")
+		return os.WriteFile(args[2], []byte(feature), 0o644)
 	}
 	cs, err := criteria.Parse(string(body))
 	if err != nil {

@@ -26,6 +26,7 @@ var (
 	section   = regexp.MustCompile(`(?i)^#{1,6}\s+acceptance criteria\s*$`)
 	request   = regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE) (/\S*)(?: (.+))?$`)
 	expectRes = regexp.MustCompile(`^(\d{3})(?:, (.+))?$`)
+	scenario  = regexp.MustCompile(`^Scenario( Outline)?:`)
 )
 
 type Criterion struct {
@@ -44,26 +45,13 @@ type Result struct {
 }
 
 func Parse(issue string) ([]Criterion, error) {
-	var lines []string
-	found := false
-	for _, l := range strings.Split(strings.ReplaceAll(issue, "\r\n", "\n"), "\n") {
-		l = strings.TrimSpace(l)
-		if !found {
-			found = section.MatchString(l)
-			continue
-		}
-		if heading.MatchString(l) {
-			break
-		}
-		if l != "" {
-			lines = append(lines, l)
-		}
+	raw, err := sectionLines(issue)
+	if err != nil {
+		return nil, err
 	}
-	if !found {
-		return nil, ErrNoSection
-	}
-	if len(lines) == 0 {
-		return nil, ErrEmpty
+	lines := make([]string, len(raw))
+	for i, l := range raw {
+		lines[i] = strings.TrimSpace(l)
 	}
 
 	cs := make([]Criterion, 0, len(lines))
@@ -75,6 +63,51 @@ func Parse(issue string) ([]Criterion, error) {
 		cs = append(cs, c)
 	}
 	return cs, nil
+}
+
+// Scenarios returns the Acceptance criteria section as a Gherkin feature when it is
+// written as Given/When/Then scenarios instead of HTTP lines.
+func Scenarios(issue string) (string, bool, error) {
+	raw, err := sectionLines(issue)
+	if err != nil {
+		return "", false, err
+	}
+	n := 0
+	for _, l := range raw {
+		if scenario.MatchString(strings.TrimSpace(l)) {
+			n++
+		}
+	}
+	if n == 0 {
+		return "", false, nil
+	}
+	return "Feature: Acceptance criteria\n\n" + strings.Join(raw, "\n") + "\n", true, nil
+}
+
+// sectionLines returns the non-blank lines of the Acceptance criteria section as written.
+func sectionLines(issue string) ([]string, error) {
+	var lines []string
+	found := false
+	for _, l := range strings.Split(strings.ReplaceAll(issue, "\r\n", "\n"), "\n") {
+		t := strings.TrimSpace(l)
+		if !found {
+			found = section.MatchString(t)
+			continue
+		}
+		if heading.MatchString(t) {
+			break
+		}
+		if t != "" {
+			lines = append(lines, strings.TrimRight(l, " \t"))
+		}
+	}
+	if !found {
+		return nil, ErrNoSection
+	}
+	if len(lines) == 0 {
+		return nil, ErrEmpty
+	}
+	return lines, nil
 }
 
 func parseLine(l string) (Criterion, error) {

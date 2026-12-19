@@ -138,3 +138,22 @@ func TestReport(t *testing.T) {
 		t.Fatal("all passed, want ok=true")
 	}
 }
+
+func TestScenarios(t *testing.T) {
+	issue := "As a customer I want to deposit.\n\n## Acceptance criteria\nScenario: deposit adds to the balance\n  Given a customer \"An\" with balance ₫0\n  When An deposits ₫100\n\n## Notes\nnot part of it\n"
+	got, ok, err := Scenarios(issue)
+	want := "Feature: Acceptance criteria\n\nScenario: deposit adds to the balance\n  Given a customer \"An\" with balance ₫0\n  When An deposits ₫100\n"
+	if err != nil || !ok || got != want {
+		t.Fatalf("got %q ok=%v err=%v\nwant %q", got, ok, err, want)
+	}
+}
+
+func TestScenariosHTTPLines(t *testing.T) {
+	_, ok, err := Scenarios(issue)
+	if err != nil || ok {
+		t.Fatalf("HTTP criteria: ok=%v err=%v, want ok=false", ok, err)
+	}
+	if _, _, err := Scenarios("no criteria"); !errors.Is(err, ErrNoSection) {
+		t.Fatalf("got %v, want ErrNoSection", err)
+	}
+}

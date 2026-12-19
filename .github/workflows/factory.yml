@@ -26,6 +26,10 @@ on:
         description: Client ID of the GitHub App that pushes the branch and opens the PR. Its PR starts the repo's CI like a human's would.
         type: string
         required: true
+      scenarios:
+        description: Script in the target repo that runs a Gherkin feature file against BASE_URL (with DRY_RUN=1 it only checks that every step exists). Needed for tickets written as Given/When/Then scenarios. The agent may not edit its folder.
+        type: string
+        default: ""
       agent:
         description: Coding agent, a script name in agents/ (claude, gemini).
         type: string
@@ -91,20 +95,37 @@ jobs:
           go-version-file: factory/go.mod
           cache: false
       - run: go build -C factory -o "$RUNNER_TEMP/criteria" ./cmd/criteria
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.scenarios != ''
+        with:
+          path: target
+          persist-credentials: false
 
       - name: Check acceptance criteria
         env:
           GH_TOKEN: ${{ github.token }}
           BODY: ${{ github.event.issue.body }}
+          SCENARIOS: ${{ inputs.scenarios }}
         run: |
           printf '%s' "$BODY" > "$RUNNER_TEMP/issue.md"
-          if ! out=$("$RUNNER_TEMP/criteria" check "$RUNNER_TEMP/issue.md" 2>&1); then
-            printf 'Factory did not start: %s\n\nAdd or fix the **Acceptance criteria** section, then label the issue again.\n' "$out" > "$RUNNER_TEMP/comment.md"
+          stop() {
+            printf 'Factory did not start:\n\n```text\n%s\n```\n\nAdd or fix the **Acceptance criteria** section, then label the issue again.\n' "$1" > "$RUNNER_TEMP/comment.md"
             gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/comment.md"
-            echo "$out" >&2
+            echo "$1" >&2
             exit 1
+          }
+          kind=$("$RUNNER_TEMP/criteria" feature "$RUNNER_TEMP/issue.md" "$RUNNER_TEMP/issue.feature" 2>&1) || stop "$kind"
+          if [ "$kind" = scenarios ]; then
+            [ -n "$SCENARIOS" ] || stop "this repo has no scenarios runner, so write the criteria as HTTP lines"
+            if ! out=$(cd target && DRY_RUN=1 "./$SCENARIOS" "$RUNNER_TEMP/issue.feature" 2>&1); then
+              echo "$out"
+              stop "$(echo "$out" | grep -oE 'step is undefined: .*' || echo "$out" | tail -20)"
+            fi
+            echo "$out" | grep -E 'scenarios \(|steps \('
+          else
+            out=$("$RUNNER_TEMP/criteria" check "$RUNNER_TEMP/issue.md" 2>&1) || stop "$out"
+            echo "$out"
           fi
-          echo "$out"
 
   agent:
     needs: gate
@@ -152,6 +173,7 @@ jobs:
           BASE_URL: ${{ inputs.base_url }}
           MODEL: ${{ inputs.model }}
           MAX_BUDGET_USD: ${{ inputs.max_budget_usd }}
+          SCENARIOS: ${{ inputs.scenarios }}
         run: |
           cat > "$RUNNER_TEMP/prompt.md" <<EOF
           Implement GitHub issue #$ISSUE in this repository.
@@ -162,9 +184,9 @@ jobs:
 
           Rules:
           - Read README.md and docs/ first. Follow the existing structure and style.
-          - Every line under "Acceptance criteria" must pass. After you finish, the harness starts the app with \`$START\` and sends each request to $BASE_URL on a fresh database. You cannot change the criteria.
+          - Every line under "Acceptance criteria" must pass. After you finish, the harness starts the app with \`$START\` and checks each line against $BASE_URL on a fresh database${SCENARIOS:+, running the scenarios with $SCENARIOS}. You cannot change the criteria.
           - Keep the existing tests passing. Update docs/ when behaviour changes.
-          - Do not edit anything under .github/.
+          - Do not edit anything under .github/${SCENARIOS:+ or $(dirname "$SCENARIOS")/}.
           - Do not commit or push. Leave your changes in the working tree.
           EOF
           log="$RUNNER_TEMP/agent.log"
@@ -224,9 +246,13 @@ jobs:
           path: ${{ runner.temp }}/agent
 
       - name: Apply the patch
+        env:
+          SCENARIOS: ${{ inputs.scenarios }}
         run: |
-          if git apply --numstat "$RUNNER_TEMP/agent/change.patch" | cut -f3 | grep -q '^\.github/'; then
-            echo "patch changes .github/, which the agent must not touch" >&2
+          protected='^\.github/'
+          [ -n "$SCENARIOS" ] && protected="$protected|^$(dirname "$SCENARIOS")/"
+          if git apply --numstat "$RUNNER_TEMP/agent/change.patch" | cut -f3 | grep -qE "$protected"; then
+            echo "patch changes .github/ or the scenario steps, which the agent must not touch" >&2
             exit 1
           fi
           git apply --index "$RUNNER_TEMP/agent/change.patch"
@@ -241,11 +267,20 @@ jobs:
         env:
           BODY: ${{ github.event.issue.body }}
           BASE_URL: ${{ inputs.base_url }}
+          SCENARIOS: ${{ inputs.scenarios }}
         run: |
           printf '%s' "$BODY" > "$RUNNER_TEMP/issue.md"
+          kind=$("$RUNNER_TEMP/criteria" feature "$RUNNER_TEMP/issue.md" "$RUNNER_TEMP/issue.feature")
           set +e
-          "$RUNNER_TEMP/criteria" run "$RUNNER_TEMP/issue.md" "$BASE_URL" > "$RUNNER_TEMP/criteria.md" 2>&1
-          status=$?
+          if [ "$kind" = scenarios ]; then
+            "$RUNNER_TEMP/criteria" wait "$BASE_URL"
+            BASE_URL="$BASE_URL" "./$SCENARIOS" "$RUNNER_TEMP/issue.feature" > "$RUNNER_TEMP/scenarios.log" 2>&1
+            status=$?
+            { echo '```text'; grep -vE '^(=== RUN|--- (PASS|FAIL)|PASS$|FAIL$|ok |FAIL\s)' "$RUNNER_TEMP/scenarios.log"; echo '```'; } > "$RUNNER_TEMP/criteria.md"
+          else
+            "$RUNNER_TEMP/criteria" run "$RUNNER_TEMP/issue.md" "$BASE_URL" > "$RUNNER_TEMP/criteria.md" 2>&1
+            status=$?
+          fi
           cat "$RUNNER_TEMP/criteria.md" | tee -a "$GITHUB_STEP_SUMMARY"
           exit $status
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
