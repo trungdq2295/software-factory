@@ -9,7 +9,8 @@ Phase 1 is a reusable GitHub Actions workflow, [factory.yml](../.github/workflow
 3. **agent**: the chosen agent (see [Agents](#agents)) edits a fresh checkout. This job has a read-only token and cannot push. Its only output is a patch, saved as the **agent** artifact together with the prompt, the agent's raw output and its result.
 4. **verify**: a fresh runner applies the patch, starts the app and runs the criteria with the [criteria tool](../cmd/criteria/main.go). A patch that touches `.github/` is rejected.
 5. **publish**: checks that its commit has exactly the git tree verify tested (the fingerprint), pushes the branch `factory/issue-N-run-ID` and opens the PR as the factory GitHub App. Because an App opened it, the repo's CI runs on the PR as normal and its required checks gate the merge. This is the only job that can write, and it never runs code the agent wrote. It then sets a **factory/acceptance** commit status naming the tested tree. The status is not meant to be a required check, since human PRs never get it. The caller workflow must grant `statuses: write`.
-6. **report**: if the clarify, agent, verify or publish job fails, a comment on the issue links to the run and shows the criteria results.
+6. **review**: a fresh agent session reads the issue, the diff and the criteria results and lists bugs, gaps and unrequested changes as JSON, checked by [review.sh](../agents/review.sh). The factory posts them as one PR review with event COMMENT. It never approves. A failed review leaves the PR in place.
+7. **report**: if the clarify, agent, verify or publish job fails, a comment on the issue links to the run and shows the criteria results.
 
 The repo owner reviews and merges the PR. The App opened it, so the owner's code-owner approval counts. A red CI on the PR shows on the PR itself, not as an issue comment.
 
