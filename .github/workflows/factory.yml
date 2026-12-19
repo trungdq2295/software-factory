@@ -334,9 +334,15 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
+          # Same sections as docs/pull_request_template.md.
           {
-            printf 'Closes #%s\n\nMade by the factory, run %s.\n\n## Acceptance criteria\n\n' "$ISSUE" "$RUN_URL"
+            printf '## What\n\n'
+            jq -r '"The \(.agent) agent'"'"'s summary of its change:\n\n\(.summary // "(no summary)")"' "$RUNNER_TEMP/artifacts/agent/agent.json"
+            printf '\n\n## Why\n\nCloses #%s.\n\n' "$ISSUE"
+            printf '## How it was verified\n\nFactory run %s applied this change on a fresh runner, started the app and ran the acceptance criteria written in the issue:\n\n' "$RUN_URL"
             cat "$RUNNER_TEMP/artifacts/criteria/criteria.md"
+            printf '\nThe repo'"'"'s CI runs on this PR.\n\n'
+            printf '## Not verified\n\nAnything the acceptance criteria do not cover. Tests the agent wrote are not proof that the issue is done.\n'
           } > "$RUNNER_TEMP/pr.md"
           gh pr create --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/pr.md"
 
