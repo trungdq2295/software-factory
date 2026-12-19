@@ -7,17 +7,17 @@ Phase 1 is a reusable GitHub Actions workflow, [factory.yml](../.github/workflow
 1. **gate**: the issue author and the person who added the label must both be the repo owner, and the issue must have a valid **Acceptance criteria** section. Otherwise the run comments on the issue and stops. The agent is not called and nothing is spent.
 2. **agent**: the chosen agent (see [Agents](#agents)) edits a fresh checkout. This job has a read-only token and cannot push. Its only output is a patch, saved as the **agent** artifact together with the prompt, the agent's raw output and its result.
 3. **verify**: a fresh runner applies the patch, starts the app and runs the criteria with the [criteria tool](../cmd/criteria/main.go). A patch that touches `.github/` is rejected.
-4. **publish**: pushes the branch `factory/issue-N-run-ID`, runs the repo's own CI workflow on it and opens a PR when CI passes. This is the only job with a write token, and it never runs code the agent wrote.
-5. **report**: if any step after the gate fails, a comment on the issue links to the run and shows the criteria results.
+4. **publish**: pushes the branch `factory/issue-N-run-ID` and opens the PR as the factory GitHub App. Because an App opened it, the repo's CI runs on the PR as normal and its required checks gate the merge. This is the only job that can write, and it never runs code the agent wrote.
+5. **report**: if the agent, verify or publish job fails, a comment on the issue links to the run and shows the criteria results.
 
-The repo owner reviews and merges the PR. The bot opened it, so the owner's code-owner approval counts.
+The repo owner reviews and merges the PR. The App opened it, so the owner's code-owner approval counts. A red CI on the PR shows on the PR itself, not as an issue comment.
 
 ## Adding it to a repo
 
 1. Add a caller workflow, see [mini-bank's](https://github.com/trungdq2295/mini-bank/blob/main/.github/workflows/factory.yml). Pin `uses:` to a software-factory commit SHA and pass the same SHA as **factory_ref**.
-2. Add `workflow_dispatch:` to the repo's CI workflow, so the factory can run it on its branch. Pushes made with the workflow token do not start workflows by themselves.
+2. Create the factory GitHub App once, see [GitHub App](#github-app), and install it on the repo.
 3. Pick an agent with the **agent** input and add its secret, see [Agents](#agents).
-4. Turn on **Settings, Actions, General, Allow GitHub Actions to create and approve pull requests**. Without it the publish step cannot open the PR. Bot approvals do not count as code-owner approval, so the owner still decides.
+4. Add the App's private key: `gh secret set FACTORY_APP_PRIVATE_KEY -R OWNER/REPO < key.pem`, and pass its Client ID as **app_client_id**.
 5. Create the **factory** label.
 
 ## Inputs
@@ -27,10 +27,21 @@ The repo owner reviews and merges the PR. The bot opened it, so the owner's code
 | factory_ref | software-factory commit the criteria tool is built from |
 | start | shell command that builds and starts the app in the background |
 | base_url | URL the criteria paths are relative to |
-| ci_workflow | CI workflow file run on the factory branch |
+| app_client_id | Client ID of the factory GitHub App |
 | agent | script name in `agents/`, default gemini |
 | model | model for the agent, empty uses the agent's default |
 | max_budget_usd | spend limit for one agent run, default 2, only claude uses it |
+
+## GitHub App
+
+PRs opened with the workflow token do not start the repo's CI, so the factory pushes and opens PRs as a GitHub App instead.
+
+1. Open https://github.com/settings/apps/new.
+2. Give it a name, any homepage URL, and untick **Webhook, Active**.
+3. Repository permissions: **Contents** read and write, **Pull requests** read and write. Nothing else, so it cannot edit workflows.
+4. Where can it be installed: **Only on this account**. Create it.
+5. Note the **Client ID**, then **Generate a private key** (a .pem file downloads).
+6. **Install App**, **Only select repositories**, pick the target repo.
 
 ## Agents
 

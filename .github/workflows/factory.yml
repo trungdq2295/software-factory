@@ -5,7 +5,7 @@ name: factory
 #   gate     criteria are present and valid           (no agent)
 #   agent    an agent from agents/ edits a fresh checkout (read-only token, output is a patch)
 #   verify   start the app with the patch, run criteria (read-only token)
-#   publish  push branch, run the repo's CI, open PR  (write token, never runs agent code)
+#   publish  push branch and open PR as the factory GitHub App (never runs agent code)
 
 on:
   workflow_call:
@@ -22,8 +22,8 @@ on:
         description: URL the acceptance criteria paths are relative to.
         type: string
         required: true
-      ci_workflow:
-        description: CI workflow file of the target repo, run on the factory branch before the PR is opened.
+      app_client_id:
+        description: Client ID of the GitHub App that pushes the branch and opens the PR. Its PR starts the repo's CI like a human's would.
         type: string
         required: true
       agent:
@@ -48,6 +48,9 @@ on:
       GEMINI_API_KEY:
         description: Google AI Studio key, for agent gemini.
         required: false
+      FACTORY_APP_PRIVATE_KEY:
+        description: Private key of the GitHub App given in app_client_id.
+        required: true
 
 permissions: {}
 
@@ -245,45 +248,45 @@ jobs:
   publish:
     needs: verify
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 10
     permissions:
-      contents: write
-      pull-requests: write
-      actions: write
+      contents: read
     env:
-      GH_TOKEN: ${{ github.token }}
       BRANCH: factory/issue-${{ github.event.issue.number }}-run-${{ github.run_id }}
       TITLE: ${{ github.event.issue.title }}
-      CI_WORKFLOW: ${{ inputs.ci_workflow }}
       BASE: ${{ github.event.repository.default_branch }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        with:
+          client-id: ${{ inputs.app_client_id }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app.outputs.token }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ${{ runner.temp }}/artifacts
 
       - name: Push the factory branch
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: |
+          bot_id=$(gh api "users/$APP_SLUG[bot]" --jq .id)
           git apply --index "$RUNNER_TEMP/artifacts/agent/change.patch"
-          git -c user.name="github-actions[bot]" \
-              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+          git -c user.name="$APP_SLUG[bot]" \
+              -c user.email="$bot_id+$APP_SLUG[bot]@users.noreply.github.com" \
               commit -q -m "$TITLE" -m "Closes #$ISSUE"
           git push origin "HEAD:refs/heads/$BRANCH"
 
-      # Pushes made with the workflow token do not trigger workflows, but a dispatch does.
-      - name: Run the repo's CI on the branch
-        run: |
-          gh workflow run "$CI_WORKFLOW" --ref "$BRANCH"
-          for _ in $(seq 30); do
-            id=$(gh run list --workflow "$CI_WORKFLOW" --branch "$BRANCH" --event workflow_dispatch --json databaseId --jq '.[0].databaseId')
-            [ -n "$id" ] && break
-            sleep 5
-          done
-          [ -n "$id" ] || { echo "CI run did not start" >&2; exit 1; }
-          gh run watch "$id" --exit-status --interval 15
-
+      # Opened with the App token, so the repo's CI runs on the PR and its required checks gate the merge.
       - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           {
             printf 'Closes #%s\n\nMade by the factory, run %s.\n\n## Acceptance criteria\n\n' "$ISSUE" "$RUN_URL"
