@@ -33,7 +33,7 @@ on:
       agent:
         description: Coding agent, a script name in agents/ (claude, gemini).
         type: string
-        default: gemini
+        default: claude
       model:
         description: Model for the agent. Empty uses the agent's default.
         type: string

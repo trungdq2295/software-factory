@@ -29,7 +29,7 @@ The repo owner reviews and merges the PR. The App opened it, so the owner's code
 | base_url | URL the criteria paths are relative to |
 | app_client_id | Client ID of the factory GitHub App |
 | scenarios | script in the target repo that runs Given/When/Then scenarios, see [Scenarios](#scenarios), default empty |
-| agent | script name in `agents/`, default gemini |
+| agent | script name in `agents/`, default claude |
 | model | model for the agent, empty uses the agent's default |
 | max_budget_usd | spend limit for one agent run, default 2, only claude uses it |
 

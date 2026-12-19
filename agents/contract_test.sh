@@ -55,9 +55,12 @@ gemini_ok='{"type":"init","model":"m1"}
 gemini_err='{"type":"init"}
 {"type":"result","status":"error","error":{"message":"503 high demand"}}'
 
-check "claude success" claude '{"is_error":false,"result":"done","num_turns":4,"total_cost_usd":0.08}' 0 \
+check "claude success" claude '{"type":"system","subtype":"init","model":"m1"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"README.md"}}]}}
+{"type":"result","subtype":"success","is_error":false,"result":"done","num_turns":4,"total_cost_usd":0.08}' 0 \
   '{"ok":true,"summary":"done","turns":4,"cost_usd":0.08}'; reset
-check "claude error result" claude '{"is_error":true,"result":"budget","num_turns":9,"total_cost_usd":2}' 1 \
+check "claude error result" claude '{"type":"system","subtype":"init","model":"m1"}
+{"type":"result","subtype":"error_max_budget_usd","is_error":true,"result":"budget","num_turns":9,"total_cost_usd":2}' 1 \
   '{"ok":false,"summary":"budget","turns":9,"cost_usd":2}'; reset
 check "claude crash" claude 'not json' 1 \
   '{"ok":false,"summary":"agent exited 1 without a JSON result","turns":null,"cost_usd":null}'; reset
